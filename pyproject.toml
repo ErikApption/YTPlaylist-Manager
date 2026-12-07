@@ -1,0 +1,37 @@
+[project]
+name = "ytplaylist-manager"
+version = "0.1.0"
+description = "Streamlit app to manage YouTube playlists: preview reference playlists and copy videos into target playlists via the YouTube Data API v3."
+authors = [
+    { name = "Erik" }
+]
+readme = "README.md"
+requires-python = ">=3.10,<4.0"
+dependencies = [
+    "streamlit (>=1.40,<2.0)",
+    "google-api-python-client (>=2.150,<3.0)",
+    "google-auth-oauthlib (>=1.2,<2.0)",
+    "google-auth (>=2.35,<3.0)",
+    "pyyaml (>=6.0,<7.0)",
+    "pydantic (>=2.9,<3.0)",
+]
+
+[project.scripts]
+ytplaylist-manager = "ytplaylist_manager.cli:main"
+
+[tool.poetry]
+packages = [{ include = "ytplaylist_manager", from = "src" }]
+
+[tool.poetry.group.dev.dependencies]
+ruff = ">=0.7,<1.0"
+
+[build-system]
+requires = ["poetry-core>=2.0.0"]
+build-backend = "poetry.core.masonry.api"
+
+[tool.ruff]
+line-length = 100
+target-version = "py310"
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "UP", "B"]

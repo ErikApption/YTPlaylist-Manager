@@ -1,0 +1,28 @@
+# YouTube Playlist Manager configuration
+#
+# Copy this file to `config.yaml` and edit it.
+#
+# Playlists are referenced by TITLE only. The app looks up the playlist IDs by
+# listing the playlists of the authorized YouTube account, so every playlist
+# named here must exist on that account. Matching ignores letter case, and the
+# title must be unique among your playlists.
+#
+# Not available through the API: "Watch Later", "Liked videos", and playlists
+# owned by other channels (even if saved to your library).
+
+# Playlists you browse/preview videos FROM.
+reference_playlists:
+  - "Music discovery"
+  - "Conference talks"
+
+# Playlists you add videos TO.
+target_playlists:
+  - "Favorites"
+  - "Watch this weekend"
+
+# Optional settings.
+settings:
+  # How many videos to fetch per page when previewing a reference playlist.
+  page_size: 25
+  # Prevent inserting a video into a target playlist if it is already present.
+  skip_duplicates: true

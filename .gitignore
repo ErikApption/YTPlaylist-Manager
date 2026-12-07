@@ -218,3 +218,8 @@ __marimo__/
 
 # Streamlit
 .streamlit/secrets.toml
+
+# YouTube Playlist Manager - local secrets & config
+client_secret.json
+token.json
+config.yaml
