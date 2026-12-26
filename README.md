@@ -3,16 +3,20 @@
 A small [Streamlit](https://streamlit.io/) app to manage YouTube playlists. You
 configure a set of **reference** playlists (videos you browse) and a set of
 **target** playlists (where you collect videos). The app previews reference
-videos with thumbnails and lets you copy any of them into a target playlist with
-one click, using the **YouTube Data API v3**.
+videos with thumbnails in one scrolling table with a checkbox column per target
+playlist to add or remove the video, using the **YouTube Data API v3**.
 
 ## Features
 
 - YAML-configured reference and target playlists
 - Thumbnail previews with channel name and a link to watch
-- One-click copy of a reference video into a target playlist
-- Optional duplicate detection (skip videos already in the target)
-- Paged browsing to stay within API quota
+- One virtually scrolled table of the reference playlist, with a checkbox column
+  per target playlist (tick to add, untick to remove)
+- One tab per target playlist to review it, remove single videos, or clear it
+- The whole reference playlist is loaded at once (1 quota unit per 50 videos, cached)
+- Changes are applied instantly in the UI and sent to YouTube by a background
+  worker (failures are rolled back and shown). Use **Reload** on a playlist tab
+  to re-read it from YouTube.
 - OAuth token cached locally so you authorize only once
 
 ## Requirements
@@ -139,7 +143,7 @@ poetry run ytplaylist-manager check
 
 ```bash
 poetry run ytplaylist-manager auth          # opens a browser
-poetry run ytplaylist-manager auth --no-browser   # headless / console flow
+poetry run ytplaylist-manager auth --no-browser   # prints the URL; redirect goes to localhost:8080
 ```
 
 ## 5. Run the app
@@ -150,8 +154,119 @@ poetry run ytplaylist-manager run
 poetry run streamlit run src/ytplaylist_manager/app.py
 ```
 
-Pick a reference playlist and a target playlist in the sidebar, browse the
-videos, and click **Copy →** to add a video to the target.
+Pick a reference playlist in the sidebar and scroll its videos in the table. Each
+target playlist has a checkbox column: tick a box to add the video there, untick
+it to remove it. Each target playlist also has its own tab, with a Remove button per video and a confirmed
+**Clear entire playlist** action.
+
+## Run with Docker
+
+Images are published to the GitHub Container Registry by the
+`.github/workflows/docker-publish.yml` workflow:
+
+- every push to `main` publishes `ghcr.io/erikapption/ytplaylist-manager:latest`
+- a tag such as `v1.2.0` publishes `1.2.0` and `1.2`
+- every image also gets a `sha-<commit>` tag
+- pull requests only build the image, they do not publish it
+
+Images are built for `linux/amd64` and `linux/arm64`.
+
+The container keeps no secrets. It reads `config.yaml`, `client_secret.json`
+and `token.json` from a directory you mount at `/data`.
+
+### 1. Prepare the data directory
+
+```bash
+mkdir -p ~/ytplaylist-data
+cp config.yaml client_secret.json ~/ytplaylist-data/
+# The container runs as UID 1000 and writes token.json there.
+sudo chown -R 1000:1000 ~/ytplaylist-data
+```
+
+### 2. Sign in once
+
+There is no browser in the container, so the app cannot sign in by itself.
+Either copy a `token.json` you already created locally into the data
+directory, or run the sign-in from the container:
+
+```bash
+docker run --rm -it -p 8080:8080 -v ~/ytplaylist-data:/data \
+  ghcr.io/erikapption/ytplaylist-manager:latest auth --no-browser
+```
+
+Open the printed URL in a browser on the **same machine** that runs Docker.
+Google redirects to `http://localhost:8080`, which reaches the container
+through the published port. When it finishes, `token.json` is in the data
+directory.
+
+### 3. Run the app
+
+```bash
+docker run -d --name ytplaylist-manager -p 8501:8501 \
+  -v ~/ytplaylist-data:/data \
+  ghcr.io/erikapption/ytplaylist-manager:latest
+```
+
+Open http://localhost:8501.
+
+The app has no login of its own: anyone who can reach port 8501 can change your
+playlists. Keep it on your machine or a trusted network.
+
+### Docker Compose
+
+Save this as `compose.yaml` in an empty directory:
+
+```yaml
+services:
+  ytplaylist-manager:
+    image: ghcr.io/erikapption/ytplaylist-manager:latest
+    restart: unless-stopped
+    ports:
+      # Only reachable from this machine. The app has no login of its own.
+      - "127.0.0.1:8501:8501"
+    volumes:
+      # Holds config.yaml, client_secret.json and token.json.
+      - ./data:/data
+```
+
+Then, from that directory:
+
+```bash
+mkdir data
+cp /path/to/config.yaml /path/to/client_secret.json data/
+sudo chown -R 1000:1000 data
+
+# Sign in once (prints a URL; open it in a browser on this machine).
+docker compose run --rm -p 127.0.0.1:8080:8080 ytplaylist-manager auth --no-browser
+
+# Start the app in the background, then open http://localhost:8501
+docker compose up -d
+```
+
+Other useful commands:
+
+```bash
+docker compose logs -f                                   # follow the logs
+docker compose run --rm ytplaylist-manager check         # validate config.yaml
+docker compose pull && docker compose up -d              # update to the latest image
+docker compose down                                      # stop and remove the container
+```
+
+To reach the app from other devices on your network, change the port line to
+`"8501:8501"`. Only do this on a network you trust.
+
+### Build locally
+
+```bash
+docker build -t ytplaylist-manager .
+```
+
+### Package visibility
+
+The first published image is private. To pull it without logging in, open
+the package on GitHub (*your profile → Packages → ytplaylist-manager →
+Package settings*) and change its visibility to public. Otherwise run
+`docker login ghcr.io` with a token that has the `read:packages` scope.
 
 ## CLI commands
 
@@ -165,8 +280,7 @@ videos, and click **Copy →** to add a video to the target.
 ## API quota
 
 The YouTube Data API grants 10,000 units/day by default. Read/list calls cost
-~1 unit; each copy (insert) costs ~50 units. The app pages results and caches
-reads for a few minutes to keep usage low.
+~1 unit; each copy (insert) costs ~50 units. The app caches reads for a few minutes to keep usage low.
 
 ## Project layout
 
@@ -177,4 +291,6 @@ src/ytplaylist_manager/
   youtube.py   # YouTube Data API v3 wrapper
   app.py       # Streamlit UI
   cli.py       # run / auth / logout / check commands
+  worker.py    # background thread for API writes
+  paths.py     # data directory (YTPLAYLIST_DATA_DIR)
 ```

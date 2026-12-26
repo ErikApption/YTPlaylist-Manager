@@ -1,0 +1,17 @@
+# Secrets and local state must never end up in an image.
+client_secret.json
+token.json
+config.yaml
+
+.git
+.github
+.venv
+.ruff_cache
+.pytest_cache
+.mypy_cache
+**/__pycache__
+*.py[cod]
+.env
+.streamlit/secrets.toml
+Dockerfile
+.dockerignore

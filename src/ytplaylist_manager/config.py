@@ -12,12 +12,7 @@ from pathlib import Path
 import yaml
 from pydantic import BaseModel, Field, field_validator
 
-
-class Settings(BaseModel):
-    """Optional behavioural settings."""
-
-    page_size: int = Field(default=25, ge=1, le=50)
-    skip_duplicates: bool = True
+from ytplaylist_manager.paths import data_dir
 
 
 class AppConfig(BaseModel):
@@ -25,7 +20,6 @@ class AppConfig(BaseModel):
 
     reference_playlists: list[str] = Field(default_factory=list)
     target_playlists: list[str] = Field(default_factory=list)
-    settings: Settings = Field(default_factory=Settings)
 
     @field_validator("reference_playlists", "target_playlists")
     @classmethod
@@ -56,9 +50,8 @@ class ConfigError(Exception):
 
 
 def default_config_path() -> Path:
-    """Return the default location of ``config.yaml`` (project root)."""
-    # src/ytplaylist_manager/config.py -> project root is three parents up.
-    return Path(__file__).resolve().parents[2] / "config.yaml"
+    """Return the default location of ``config.yaml`` (see ``paths.data_dir``)."""
+    return data_dir() / "config.yaml"
 
 
 def load_config(path: str | Path | None = None) -> AppConfig:

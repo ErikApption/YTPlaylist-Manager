@@ -19,10 +19,3 @@ reference_playlists:
 target_playlists:
   - "Favorites"
   - "Watch this weekend"
-
-# Optional settings.
-settings:
-  # How many videos to fetch per page when previewing a reference playlist.
-  page_size: 25
-  # Prevent inserting a video into a target playlist if it is already present.
-  skip_duplicates: true

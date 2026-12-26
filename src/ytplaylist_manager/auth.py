@@ -21,6 +21,8 @@ from google.auth.transport.requests import Request
 from google.oauth2.credentials import Credentials
 from google_auth_oauthlib.flow import InstalledAppFlow
 
+from ytplaylist_manager.paths import data_dir
+
 # Scope that allows reading and modifying the user's playlists.
 SCOPES = ["https://www.googleapis.com/auth/youtube"]
 
@@ -29,16 +31,12 @@ class AuthError(Exception):
     """Raised when authentication cannot be completed."""
 
 
-def _project_root() -> Path:
-    return Path(__file__).resolve().parents[2]
-
-
 def client_secret_path() -> Path:
-    return _project_root() / "client_secret.json"
+    return data_dir() / "client_secret.json"
 
 
 def token_path() -> Path:
-    return _project_root() / "token.json"
+    return data_dir() / "token.json"
 
 
 def load_cached_credentials() -> Credentials | None:
@@ -74,9 +72,10 @@ def run_installed_app_flow(open_browser: bool = True) -> Credentials:
     """Run the interactive OAuth flow and cache the resulting credentials.
 
     Args:
-        open_browser: When True, a local server + browser flow is used. When
-            False, a console flow prints a URL to paste into a browser (useful
-            on headless machines).
+        open_browser: When True, the browser is opened automatically. When
+            False, the authorization URL is printed instead (headless machines,
+            Docker) and the sign-in redirects to http://localhost:8080, so that
+            port must reach this process (``-p 8080:8080`` in Docker).
 
     Raises:
         AuthError: If ``client_secret.json`` is missing.
@@ -86,7 +85,7 @@ def run_installed_app_flow(open_browser: bool = True) -> Credentials:
         raise AuthError(
             f"Missing OAuth client secrets file: {secret}\n"
             "Create a 'Desktop app' OAuth client in Google Cloud Console, "
-            "download it, and save it as 'client_secret.json' in the project root."
+            f"download it, and save it as '{secret.name}' in {secret.parent}."
         )
 
     flow = InstalledAppFlow.from_client_secrets_file(str(secret), SCOPES)
@@ -94,7 +93,8 @@ def run_installed_app_flow(open_browser: bool = True) -> Credentials:
         # port=0 lets the OS pick a free port for the loopback redirect.
         creds = flow.run_local_server(port=0)
     else:
-        creds = flow.run_console()
+        # Fixed port, on all interfaces, so a published Docker port can reach it.
+        creds = flow.run_local_server(port=8080, open_browser=False, bind_addr="0.0.0.0")
 
     _save_credentials(creds)
     return creds
@@ -114,7 +114,8 @@ def get_credentials(interactive: bool = True, open_browser: bool = True) -> Cred
 
     if not interactive:
         raise AuthError(
-            "No valid cached credentials. Run the authorization flow first."
+            "No valid cached credentials. Run 'ytplaylist-manager auth' first "
+            f"(token expected at {token_path()})."
         )
 
     return run_installed_app_flow(open_browser=open_browser)

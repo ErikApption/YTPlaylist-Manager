@@ -14,7 +14,8 @@ Quota note: read operations (``*.list``) cost ~1 unit each, while writes
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+import re
+from dataclasses import dataclass, replace
 
 from googleapiclient.discovery import build
 from googleapiclient.errors import HttpError
@@ -34,6 +35,8 @@ class VideoItem:
     channel_title: str
     thumbnail_url: str
     position: int
+    duration_seconds: int | None = None
+    """Length of the video, or None when unknown (private/deleted videos)."""
 
     @property
     def watch_url(self) -> str:
@@ -42,6 +45,20 @@ class VideoItem:
 
 class YouTubeError(Exception):
     """Raised when a YouTube Data API call fails."""
+
+
+_DURATION_RE = re.compile(
+    r"^P(?:(?P<days>\d+)D)?(?:T(?:(?P<hours>\d+)H)?(?:(?P<minutes>\d+)M)?(?:(?P<seconds>\d+)S)?)?$"
+)
+
+
+def parse_iso8601_duration(value: str) -> int | None:
+    """Convert an ISO 8601 duration such as ``PT1H2M3S`` to seconds (None if invalid)."""
+    match = _DURATION_RE.match(value or "")
+    if not match:
+        return None
+    parts = {k: int(v) for k, v in match.groupdict(default="0").items()}
+    return parts["days"] * 86400 + parts["hours"] * 3600 + parts["minutes"] * 60 + parts["seconds"]
 
 
 class YouTubeClient:
@@ -165,70 +182,40 @@ class YouTubeClient:
         return videos, resp.get("nextPageToken")
 
     def list_all_videos(self, playlist_id: str) -> list[VideoItem]:
-        """Return every video of a playlist, following all pages."""
+        """Return every video of a playlist (with durations), following all pages."""
         videos: list[VideoItem] = []
         page_token: str | None = None
         while True:
             page, page_token = self.list_playlist_videos(playlist_id, 50, page_token)
             videos.extend(page)
             if not page_token:
-                return videos
-
-    def list_all_playlist_item_ids(self, playlist_id: str) -> list[str]:
-        """Return the playlistItem ID of every entry, including unavailable videos."""
-        item_ids: list[str] = []
-        page_token: str | None = None
-        while True:
-            try:
-                resp = (
-                    self._service.playlistItems()
-                    .list(
-                        part="id",
-                        playlistId=playlist_id,
-                        maxResults=50,
-                        pageToken=page_token,
-                    )
-                    .execute()
-                )
-            except HttpError as exc:
-                raise YouTubeError(_format_http_error(exc)) from exc
-
-            item_ids.extend(item["id"] for item in resp.get("items", []))
-            page_token = resp.get("nextPageToken")
-            if not page_token:
-                return item_ids
-
-    def get_all_video_ids(self, playlist_id: str) -> set[str]:
-        """Return the set of all video IDs in a playlist (follows paging).
-
-        Used for duplicate detection before inserting.
-        """
-        video_ids: set[str] = set()
-        page_token: str | None = None
-        while True:
-            try:
-                resp = (
-                    self._service.playlistItems()
-                    .list(
-                        part="contentDetails",
-                        playlistId=playlist_id,
-                        maxResults=50,
-                        pageToken=page_token,
-                    )
-                    .execute()
-                )
-            except HttpError as exc:
-                raise YouTubeError(_format_http_error(exc)) from exc
-
-            for item in resp.get("items", []):
-                vid = item.get("contentDetails", {}).get("videoId")
-                if vid:
-                    video_ids.add(vid)
-
-            page_token = resp.get("nextPageToken")
-            if not page_token:
                 break
-        return video_ids
+        durations = self.get_durations([v.video_id for v in videos])
+        return [replace(v, duration_seconds=durations.get(v.video_id)) for v in videos]
+
+    def get_durations(self, video_ids: list[str]) -> dict[str, int]:
+        """Return video id -> length in seconds (~1 quota unit per 50 videos).
+
+        Best effort: if the lookup fails, durations are simply missing, so a
+        playlist still loads.
+        """
+        unique = list(dict.fromkeys(video_ids))
+        durations: dict[str, int] = {}
+        for start in range(0, len(unique), 50):
+            chunk = unique[start : start + 50]
+            try:
+                resp = (
+                    self._service.videos()
+                    .list(part="contentDetails", id=",".join(chunk), maxResults=50)
+                    .execute()
+                )
+            except HttpError:
+                continue
+            for item in resp.get("items", []):
+                seconds = parse_iso8601_duration(item.get("contentDetails", {}).get("duration", ""))
+                if seconds is not None:
+                    durations[item["id"]] = seconds
+        return durations
 
     # -- writes --------------------------------------------------------------
 
